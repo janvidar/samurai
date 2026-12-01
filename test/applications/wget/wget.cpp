@@ -99,11 +99,9 @@ class Connection : public Samurai::IO::Net::SocketEventHandler {
 		}
 		
 		void EventDataAvailable(const Samurai::IO::Net::Socket*) {
-			char* buffer = new char[1024];
-			size_t bytes = socket->read(buffer, 1024);
-			buffer[bytes] = 0;
-			printf("%s\n", buffer);
-			delete[] buffer;
+			char buffer[1024];
+			const ssize_t bytes = socket->read(buffer, sizeof(buffer));
+			if (bytes > 0) printf("%.*s\n", (int) bytes, buffer);
 		}
 
 		void EventCanWrite(const Samurai::IO::Net::Socket*)
