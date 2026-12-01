@@ -57,22 +57,34 @@ Proxies
 -------
 
 An outbound TCP connection can be made through a SOCKS5 proxy, Tor's SocksPort
-included:
+included, or through an HTTP proxy:
 
     ProxySettings::setDefault(ProxySettings::tor());   // 127.0.0.1:9050
 
     // or per connection, before connect()
     auto socket = Socket::create(&handler, "example.com", 443);
-    socket->setProxy(ProxySettings("127.0.0.1", 1080));
+    socket->setProxy(ProxySettings("127.0.0.1", 1080));       // SOCKS5
+    socket->setProxy(ProxySettings::http("10.0.0.1", 3128));  // HTTP
     socket->connect();
 
 A socket takes the process default when it is constructed, so moving the default
 never disturbs a connection already under way, and setProxy() overrides it for
-one connection. ProxySettings::fromString() parses "host:port" and
-"socks5://user:password@host:port", which is what a command line hands over.
-Username and password are RFC 1929; Tor reads a distinct pair as a stream
+one connection. ProxySettings::fromString() parses "host:port", which is SOCKS5,
+"socks5://user:password@host:port" and "http://user:password@host:port", which is
+what a command line hands over. For SOCKS5 username and password are RFC 1929; Tor reads a distinct pair as a stream
 isolation key when IsolateSOCKSAuth is on, which is how two connections are kept
 off one circuit.
+
+An HTTP proxy is asked for a tunnel with CONNECT, so any TCP protocol can go
+through one that allows the port; many allow only 443. That would leave http://
+URLs unreachable, so HTTP::Client has the proxy fetch those instead, sending it
+the whole URL, and tunnels for https://. Credentials are sent as Basic, the only
+scheme implemented (not Digest, NTLM or Negotiate), and only ever to the proxy:
+never to the server, in a tunnel or otherwise. TLS to the proxy itself is not
+implemented, and an https:// proxy URL is refused rather than treated as http://,
+so the credentials cross the network to the proxy in the clear. No environment
+variable (http_proxy and the like) and no system setting is read: the program
+says which proxy to use.
 
 A proxied socket never resolves its peer. The name travels to the proxy inside
 the CONNECT request and is resolved on the far side, because a name handed to the
@@ -124,11 +136,12 @@ These keep working exactly as they did, and bypass the proxy. A program that
 needs every packet to go through one has to leave them alone; the library does
 not refuse them on its behalf.
 
-netcat and wget take --socks5 host:port and --tor, which is how this is exercised
-against a real proxy:
+netcat and wget take --proxy url, --socks5 host:port and --tor, which is how this
+is exercised against a real proxy:
 
     ./build/test/netcat --tor duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion 80
     ./build/test/wget --socks5 127.0.0.1:9050 https://check.torproject.org/api/ip
+    ./build/test/wget --proxy http://user:pass@10.0.0.1:3128 https://example.com/
 
 
 Configuration

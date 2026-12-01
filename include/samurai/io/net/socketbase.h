@@ -61,7 +61,7 @@ enum class SocketError
 	   a different peer. */
 	ProxyAuthFailed,
 	ProxyRefused,
-	/* The proxy answered with something that is not SOCKS5. */
+	/* The proxy answered with something other than the protocol asked of it. */
 	ProxyProtocol,
 	SocketUnknown
 };

@@ -528,8 +528,8 @@ void Samurai::IO::Net::Socket::internal_proxy_pump()
 
 	bool want_write = false;
 	std::error_code ec;
-	const Socks5Handshake::Status status =
-		Samurai::IO::Net::socks5_pump(*handshake, sd, want_write, ec);
+	const Samurai::IO::Net::ProxyHandshake::Status status =
+		Samurai::IO::Net::proxy_pump(*handshake, sd, want_write, ec);
 
 	/* A proxy that hangs up with our request unread resets the connection on some
 	   systems; that is the proxy failing the handshake, not the peer going away. */
@@ -543,13 +543,13 @@ void Samurai::IO::Net::Socket::internal_proxy_pump()
 
 	toggleWriteNotifier(want_write);
 
-	if (status == Socks5Handshake::Status::Failed)
+	if (status == Samurai::IO::Net::ProxyHandshake::Status::Failed)
 	{
 		internal_proxy_failed();
 		return;
 	}
 
-	if (status != Socks5Handshake::Status::Done) return;
+	if (status != Samurai::IO::Net::ProxyHandshake::Status::Done) return;
 
 	/*
 	 * Through. The tunnel is a stream like any other from here on, and the
@@ -633,10 +633,9 @@ void Samurai::IO::Net::Socket::internal_connect_proxy()
 	 * proxy that has never heard of it would send the second half of an exchange
 	 * as though it were the first.
 	 */
-	handshake = std::make_unique<Socks5Handshake>(
-		proxy, Socks5Handshake::Command::Connect, getPeerName(), port);
+	handshake = Samurai::IO::Net::ProxyHandshake::connect(proxy, getPeerName(), port);
 
-	if (handshake->getStatus() == Socks5Handshake::Status::Failed)
+	if (!handshake || handshake->getStatus() == Samurai::IO::Net::ProxyHandshake::Status::Failed)
 	{
 		internal_proxy_failed();
 		return;

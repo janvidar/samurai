@@ -25,7 +25,7 @@ const std::chrono::seconds SOCKS_RESOLVE_TIMEOUT(30);
  */
 bool usable(const Samurai::IO::Net::ProxySettings& settings)
 {
-	if (!settings.isEnabled()) return false;
+	if (settings.getKind() != Samurai::IO::Net::ProxySettings::Kind::Socks5) return false;
 	if (!settings.getTorExtensions()) return false;
 
 	Samurai::IO::Net::InetAddress host(settings.getHost());
@@ -229,7 +229,7 @@ void Samurai::IO::Net::DNS::SocksResolver::internal_pump()
 	bool want_write = false;
 	std::error_code ec;
 	const Socks5Handshake::Status status =
-		Samurai::IO::Net::socks5_pump(*handshake, socket->getFD(), want_write, ec);
+		Samurai::IO::Net::proxy_pump(*handshake, socket->getFD(), want_write, ec);
 
 	socket->toggleWriteNotifier(want_write);
 

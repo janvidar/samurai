@@ -185,6 +185,8 @@ set(SAMURAI_SOURCES
     src/io/net/socketmonitor-epoll.cpp
     src/io/net/socketmonitor-select.cpp
     src/io/net/socketmonitor-kqueue.cpp
+    src/io/net/proxyhandshake.cpp
+    src/io/net/httpconnect.cpp
     src/io/net/socks5.cpp
     src/io/net/tlsfactory.cpp
     src/io/net/tlsfactory-openssl.cpp

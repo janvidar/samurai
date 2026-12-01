@@ -122,33 +122,33 @@ class Connection : public Samurai::IO::Net::SocketEventHandler {
 
 int main(int argc, char** argv) {
 	const char* arg_url = 0;
-	const char* arg_socks5 = 0;
+	const char* arg_proxy = 0;
 	bool arg_tor = false;
 
 	for (int n = 1; n < argc; n++)
 	{
 		if (!strcmp(argv[n], "--tor")) { arg_tor = true; continue; }
-		if (!strcmp(argv[n], "--socks5") && n + 1 < argc) { arg_socks5 = argv[++n]; continue; }
+		if ((!strcmp(argv[n], "--proxy") || !strcmp(argv[n], "--socks5")) && n + 1 < argc) { arg_proxy = argv[++n]; continue; }
 		if (argv[n][0] != '-' && !arg_url) { arg_url = argv[n]; continue; }
 		arg_url = 0;
 		break;
 	}
 
 	if (!arg_url) {
-		printf("Usage: %s [--socks5 host:port] [--tor] url\n", argv[0]);
+		printf("Usage: %s [--proxy url | --socks5 host:port] [--tor] url\n", argv[0]);
 		printf("A simple HTTP file fetcher\n");
 		exit(-1);
 	}
 
 	/* Before the socket is constructed, which is when it reads the default. */
-	if (arg_socks5 || arg_tor)
+	if (arg_proxy || arg_tor)
 	{
-		Samurai::IO::Net::ProxySettings proxy = arg_socks5
-			? Samurai::IO::Net::ProxySettings::fromString(arg_socks5)
+		Samurai::IO::Net::ProxySettings proxy = arg_proxy
+			? Samurai::IO::Net::ProxySettings::fromString(arg_proxy)
 			: Samurai::IO::Net::ProxySettings::tor();
 
 		if (!proxy.isEnabled()) {
-			printf("Not a usable SOCKS5 proxy: %s\n", arg_socks5);
+			printf("Not a usable proxy: %s\n", arg_proxy);
 			exit(-1);
 		}
 

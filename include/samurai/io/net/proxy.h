@@ -19,10 +19,10 @@ class URL;
 /**
  * Where a Socket goes to reach its peer, when it does not go there directly.
  *
- * Only SOCKS5 (RFC 1928), and only its CONNECT command. BIND and UDP ASSOCIATE
- * are not implemented and there is no way to ask for them: a stream is the only
- * thing that can be arranged through a proxy here, so nothing can leave as a
- * datagram by way of one. That matters for Tor, which carries no datagrams at
+ * Either SOCKS5 (RFC 1928) or an HTTP proxy, and only the CONNECT each of them
+ * has. SOCKS5's BIND and UDP ASSOCIATE are not implemented and there is no way to
+ * ask for them: a stream is the only thing that can be arranged through a proxy
+ * here, so nothing can leave as a datagram by way of one. That matters for Tor, which carries no datagrams at
  * all - a UDP association would have to be made with something else, and would
  * report the host's own address to whatever it reached.
  *
@@ -33,6 +33,12 @@ class URL;
  * connection itself is tunnelled. There is therefore no equivalent of the
  * distinction curl draws between socks5:// and socks5h://: this is always the
  * latter.
+ *
+ * An HTTP proxy is spoken to in the clear: TLS to the proxy itself is not
+ * implemented, so its credentials are readable by anyone between here and it, as
+ * SOCKS5's are. Many allow CONNECT only to port 443, which limits what a plain
+ * Socket can reach through one. HTTP::Client is not limited by that for http://
+ * URLs, which it has the proxy fetch rather than tunnelling to them.
  *
  * Settings are taken from the process default when a Socket is constructed, so
  * moving the default never disturbs a connection already under way. See
@@ -46,27 +52,35 @@ class URL;
  */
 class ProxySettings {
 	public:
-		enum class Kind { None, Socks5 };
+		enum class Kind { None, Socks5, Http };
 
 		/** No proxy. */
 		ProxySettings() = default;
 
+		/** A SOCKS5 proxy. */
 		ProxySettings(const std::string& host, uint16_t port);
+
+		/** An HTTP proxy. */
+		static ProxySettings http(const std::string& host, uint16_t port);
 
 		/** Tor's default SocksPort, 127.0.0.1:9050. */
 		static ProxySettings tor();
 
 		/**
 		 * socks5://[user[:password]@]host[:port], with socks5h:// accepted as
-		 * the same thing and 1080 assumed when no port is given.
+		 * the same thing and 1080 assumed when no port is given; or
+		 * http://[user[:password]@]host[:port], with 80 assumed and the
+		 * credentials percent-decoded, which an HTTP proxy's passwords need.
 		 *
 		 * @return a ProxySettings whose getKind() is Kind::None when the URL is
 		 *         not one of those schemes, names no host, or carries a
-		 *         credential too long for RFC 1929.
+		 *         credential setCredentials() refuses. https:// is refused: it
+		 *         means TLS to the proxy, which falling back to http would not be.
 		 */
 		static ProxySettings fromURL(const URL& url);
 
-		/** The same from text, which is what a command line hands over. */
+		/** The same from text, which is what a command line hands over. A bare
+		 *  host:port is SOCKS5. */
 		static ProxySettings fromString(const std::string& spec);
 
 		Kind getKind() const { return kind; }
@@ -76,22 +90,32 @@ class ProxySettings {
 		uint16_t getPort() const { return port; }
 
 		/**
-		 * RFC 1929 username and password. Neither may exceed 255 bytes, which
-		 * is what the length octet in front of each can express; a longer one
-		 * is refused rather than truncated, since a truncated password is a
-		 * different password.
+		 * Username and password: RFC 1929's for SOCKS5, Basic for HTTP.
+		 *
+		 * For SOCKS5 neither may exceed 255 bytes, which is what the length
+		 * octet in front of each can express. For HTTP neither may exceed 4096,
+		 * and the username may not hold a colon, which is where Basic ends it.
+		 * One that cannot be sent is refused rather than altered, since a
+		 * truncated password is a different password.
 		 *
 		 * Tor reads a distinct pair as a stream isolation key when
 		 * IsolateSOCKSAuth is on, which is how two connections are kept off one
 		 * circuit. That is a use for this even where the proxy demands nothing.
 		 *
-		 * @return false if either is too long, in which case nothing is set.
+		 * @return false if either cannot be sent, in which case nothing is set.
 		 */
 		bool setCredentials(const std::string& user, const std::string& password);
 
 		bool hasCredentials() const { return !username.empty() || !password.empty(); }
 		const std::string& getUsername() const { return username; }
 		const std::string& getPassword() const { return password; }
+
+		/**
+		 * What Proxy-Authorization carries for an HTTP proxy, "Basic ...", or
+		 * nothing without credentials. For the proxy alone: inside a tunnel, or
+		 * on a direct connection, it would hand the password to the peer.
+		 */
+		std::string getBasicAuthorization() const;
 
 		/**
 		 * Whether to use Tor's RESOLVE and RESOLVE_PTR commands, which is what
@@ -101,7 +125,7 @@ class ProxySettings {
 		 * command-not-supported: asking one costs a round trip and then fails a
 		 * lookup that would have succeeded. Turning it on redirects every
 		 * lookup in the process, including the ones a caller makes by hand
-		 * through InetAddress::lookup().
+		 * through InetAddress::lookup(). Ignored for an HTTP proxy.
 		 */
 		void setTorExtensions(bool toggle) { tor_extensions = toggle; }
 		bool getTorExtensions() const { return tor_extensions; }
@@ -116,7 +140,7 @@ class ProxySettings {
 		 * machines the program can see and its user cannot. So the request is
 		 * refused here, before it is sent, rather than left to the far side.
 		 *
-		 * Turn it on for a SOCKS5 proxy that exists precisely to reach a network
+		 * Turn it on for a proxy that exists precisely to reach a network
 		 * segment - a bastion host on the far side of one. It has no effect on a
 		 * name: only the proxy learns what a name resolves to, which is the
 		 * point, so a name that resolves to a private address on the far side is
@@ -124,6 +148,9 @@ class ProxySettings {
 		 */
 		void setAllowPrivateTargets(bool toggle) { allow_private = toggle; }
 		bool getAllowPrivateTargets() const { return allow_private; }
+
+		/** Whether the proxy may be asked for 'target', by the rule above. */
+		bool allowsTarget(const std::string& target) const;
 
 		/** host:port, or "none". */
 		std::string toString() const;
@@ -140,6 +167,8 @@ class ProxySettings {
 		static void clearDefault();
 
 	private:
+		ProxySettings(Kind kind, const std::string& host, uint16_t port);
+
 		Kind kind = Kind::None;
 		std::string host;
 		uint16_t port = 0;

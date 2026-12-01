@@ -9,7 +9,7 @@
 #include <samurai/samurai.h>
 #include <samurai/io/net/socketbase.h>
 #include <samurai/io/net/proxy.h>
-#include <samurai/io/net/socks5.h>
+#include <samurai/io/net/proxyhandshake.h>
 #include <samurai/io/net/tlsfactory.h>
 #include <memory>
 #include <samurai/io/net/dns/resolver.h>
@@ -341,7 +341,7 @@ class Socket :
 		/* Where the proxy is, once it is known. Separate from 'address', which
 		   holds the peer and must never be resolved when there is a proxy. */
 		std::unique_ptr<InetAddress> proxy_address;
-		std::unique_ptr<Socks5Handshake> handshake;
+		std::unique_ptr<ProxyHandshake> handshake;
 
 		/** Connect to the proxy rather than to the peer. */
 		void internal_connect_proxy();

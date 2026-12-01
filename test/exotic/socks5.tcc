@@ -773,9 +773,9 @@ EXO_TEST(socks5_settings_assume_the_registered_port_when_none_is_given,
 	return p.isEnabled() && p.getPort() == 1080;
 });
 
-EXO_TEST(socks5_settings_refuse_a_scheme_that_is_not_socks5,
+EXO_TEST(socks5_settings_refuse_a_scheme_that_names_no_proxy,
 {
-	return !ProxySettings::fromString("http://127.0.0.1:3128").isEnabled()
+	return !ProxySettings::fromString("ftp://127.0.0.1:3128").isEnabled()
 		&& !ProxySettings::fromString("socks4://127.0.0.1:1080").isEnabled();
 });
 

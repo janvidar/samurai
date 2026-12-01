@@ -77,11 +77,13 @@ class RequestEventHandler : public Samurai::IO::Net::EventHandler
  *  - Chunked requests, cookies, authentication, Expect: 100-continue, and bodies
  *    too large to hold in memory.
  *
- * A SOCKS5 proxy is supported, being a property of the socket rather than of
- * HTTP: the connection is tunnelled, the host in the URL is never resolved
- * locally, and https over a tunnel verifies the certificate against the name the
- * URL asked for. An HTTP proxy - the kind that takes an absolute-form request
- * target, or CONNECT - is not.
+ * A proxy is supported, SOCKS5 or HTTP, and the host in the URL is never
+ * resolved locally. The connection is tunnelled, being a property of the socket
+ * rather than of HTTP, and https over a tunnel verifies the certificate against
+ * the name the URL asked for. The one exception is an http URL and an HTTP
+ * proxy: the proxy is handed the whole URL, in absolute form, and fetches it.
+ * An error page of the proxy's own then looks like the server's, except for a
+ * 407, which is reported as Status::ConnectFailed.
  *
  * Not a SocketBase, so there is no create() factory: it owns a Socket, which
  * has one.
@@ -141,7 +143,7 @@ class Client final
 			std::optional<InetAddress> localAddress;
 
 			/**
-			 * Reach the server through a SOCKS5 proxy.
+			 * Reach the server through a proxy.
 			 *
 			 * Nothing means the process default, ProxySettings::getDefault(), so
 			 * a program that proxies everything says so once. Set it to a
@@ -247,6 +249,9 @@ class Client final
 		/* Whether the request is over TLS, so that EventConnected knows to
 		   start a handshake rather than write the request straight out. */
 		bool secure = false;
+
+		/* Whether an HTTP proxy was asked to fetch the URL itself. */
+		bool forwarded = false;
 
 		/* Set while the handshake is outstanding. A failed one closes the socket
 		   and arrives as a plain socket error, so this is what tells a refused

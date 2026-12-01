@@ -8,12 +8,9 @@
 
 #include <samurai/samurai.h>
 #include <samurai/io/net/inetaddress.h>
-#include <samurai/io/net/proxy.h>
-#include <samurai/io/net/socketbase.h>
+#include <samurai/io/net/proxyhandshake.h>
 
 #include <string>
-#include <string_view>
-#include <system_error>
 
 namespace Samurai {
 namespace IO {
@@ -27,23 +24,10 @@ namespace Net {
  * that breaks a parser, and it is tedious to arrange through a real proxy.
  *
  * The sequence is a greeting, optionally a username/password exchange, then one
- * request and one reply. Drive it by alternating on getStatus():
- *
- *     while (true) {
- *         if (status == Status::NeedWrite) {
- *             n = send(outgoing());        // partial writes are normal
- *             handshake.consumeOutgoing(n);
- *             if (handshake.getStatus() == Status::NeedWrite) return;  // more later
- *         }
- *         if (status == Status::NeedRead) {
- *             n = recv(buf, handshake.wanted());   // at most wanted(), see below
- *             status = handshake.feed(buf, n, consumed);
- *             continue;
- *         }
- *         break;                           // Done or Failed
- *     }
+ * request and one reply. Each reply's length is known from its first bytes, so
+ * wanted() is always exactly what the grammar needs next.
  */
-class Socks5Handshake {
+class Socks5Handshake final : public ProxyHandshake {
 	public:
 		/**
 		 * The commands this speaks.
@@ -63,14 +47,6 @@ class Socks5Handshake {
 			ResolvePtr = 0xF1
 		};
 
-		enum class Status
-		{
-			NeedWrite,  /**<< outgoing() has bytes that have not gone out */
-			NeedRead,   /**<< waiting for the next wanted() bytes */
-			Done,       /**<< the reply arrived; see getResult() */
-			Failed      /**<< see getError() */
-		};
-
 		/**
 		 * @param target for Connect and Resolve, the peer's name or address
 		 *        literal, which is sent as it was given and never resolved
@@ -86,37 +62,9 @@ class Socks5Handshake {
 		Socks5Handshake(const ProxySettings& proxy, Command command,
 		                const std::string& target, uint16_t port);
 
-		Status getStatus() const { return status; }
-
-		/** Bytes still waiting to go out. Empty unless NeedWrite. */
-		std::string_view outgoing() const;
-
-		/** Retire bytes that were accepted by the socket. */
-		void consumeOutgoing(size_t length);
-
-		/**
-		 * How many bytes the grammar needs next, and never more than that.
-		 *
-		 * Read exactly this many. Reading further would swallow bytes belonging
-		 * to the peer rather than to the proxy: a CONNECT reply is routinely
-		 * followed in the same segment by the target's first bytes, and this
-		 * class has nowhere to hand them back to - a socket that has just
-		 * finished a handshake has no buffer above its descriptor. Bounding the
-		 * read costs a handful of extra recv() calls per connection and removes
-		 * the whole question.
-		 *
-		 * Zero when the status is not NeedRead.
-		 */
-		size_t wanted() const;
-
-		/**
-		 * Feed what arrived.
-		 *
-		 * @param consumed set to the bytes taken, which is 'length' whenever the
-		 *        caller honoured wanted(). Anything left over belongs to the
-		 *        peer and this class has not looked at it.
-		 */
-		Status feed(const char* data, size_t length, size_t& consumed);
+		void consumeOutgoing(size_t length) override;
+		size_t wanted() const override;
+		Status feed(const char* data, size_t length, size_t& consumed) override;
 
 		struct Result
 		{
@@ -139,27 +87,8 @@ class Socks5Handshake {
 
 		const Result& getResult() const { return result; }
 
-		/**
-		 * What went wrong, translated into the vocabulary a socket handler
-		 * already branches on. Only meaningful once the status is Failed.
-		 */
-		SocketError getError(const char*& message) const;
-
 		/** The reply code an unsuccessful exchange returned, or 0. */
 		uint8_t getReplyCode() const { return result.reply; }
-
-		/**
-		 * The proxy hung up before the exchange finished.
-		 *
-		 * Reported as a proxy fault rather than as a closed connection, because
-		 * a closed connection would say the peer had been reached. It had not:
-		 * the proxy never confirmed it.
-		 */
-		void closed();
-
-		/** The most bytes a single step can ask for: a 255-byte name and its
-		 *  length octet. A driver can size one buffer from this. */
-		static constexpr size_t MAX_STEP = 256;
 
 	private:
 		enum class Step
@@ -175,9 +104,7 @@ class Socks5Handshake {
 		void encodeGreeting();
 		void encodeAuth();
 		bool encodeRequest();
-		void queue(const std::string& bytes);
 		void expect(Step next, size_t bytes);
-		void fail(SocketError code, const char* message);
 		bool consumeStep(const char* data, size_t length);
 
 		ProxySettings settings;
@@ -185,11 +112,7 @@ class Socks5Handshake {
 		std::string target;
 		uint16_t target_port;
 
-		Status status = Status::NeedWrite;
 		Step step = Step::MethodReply;
-
-		std::string out;
-		size_t out_sent = 0;
 
 		/*
 		 * The request, encoded once in the constructor so that one that cannot
@@ -213,31 +136,7 @@ class Socks5Handshake {
 		uint8_t reply_atyp = 0;
 
 		Result result;
-		SocketError error = SocketError::SocketUnknown;
-		const char* error_message = "";
 };
-
-/**
- * Move a handshake along over a descriptor as far as it will go, then stop.
- *
- * Shared by Socket, which negotiates a tunnel, and SocksResolver, which asks the
- * same proxy a question instead. Only the shuffling of bytes is here: what to do
- * about the outcome differs between the two, and stays with them.
- *
- * Uses send() and recv() rather than Socket's own read() and write(), which
- * refuse unless the socket is Connected - which it deliberately is not yet - and
- * would account these bytes as payload when they are setup.
- *
- * @param want_write set when bytes are still queued that the socket would not
- *        take, so the caller can arm its write notifier.
- * @param ec set when the descriptor itself failed. A proxy that hung up is not
- *        a descriptor failure: it comes back as Status::Failed, with
- *        Socks5Handshake::getError() explaining it.
- * @return the status the handshake stopped at. NeedRead means it is waiting for
- *         the socket to become readable again.
- */
-Socks5Handshake::Status socks5_pump(Socks5Handshake& handshake, socket_t sd,
-                                   bool& want_write, std::error_code& ec);
 
 }
 }

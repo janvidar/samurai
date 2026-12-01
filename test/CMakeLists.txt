@@ -92,6 +92,7 @@ exotic_add_tests(autotest
         exotic/hash_sha.tcc
         exotic/hash_tiger.tcc
         exotic/http.tcc
+        exotic/httpproxy.tcc
         exotic/inetaddress.tcc
         exotic/interface.tcc
         exotic/json.tcc

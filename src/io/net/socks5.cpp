@@ -73,48 +73,6 @@ Samurai::IO::Net::SocketError classify_reply(uint8_t reply, const char*& message
 	return SocketError::ProxyRefused;
 }
 
-
-/**
- * Whether an address is one the proxy has no business being asked for.
- *
- * Tor routes none of these - no exit relay carries RFC 1918, loopback or
- * link-local - so asking can only fail. On a proxy that is not Tor it can
- * succeed, which is worse: a peer the program did not pick for itself would
- * turn the proxy into a way to reach machines on its network.
- *
- * isValid() is part of the test rather than a separate one: it already rejects
- * 0.0.0.0, the unspecified address and 240.0.0.0/4, none of which name a peer.
- */
-bool is_local_address(const Samurai::IO::Net::InetAddress& address)
-{
-	return !address.isValid()
-		|| address.isLoopback()
-		|| address.isPrivate()
-		|| address.isLinkLocal()
-		|| address.isMulticast();
-}
-
-
-/**
- * The names that mean "this machine" or "this network" without being literals.
- *
- * A proxy resolves a name on the far side, so what one resolves to is not
- * knowable here and is deliberately not checked. These three are the exception:
- * they cannot mean anything else, and each is a plausible slip rather than a
- * contrived one.
- */
-bool is_local_name(const std::string& name)
-{
-	if (Samurai::Util::iequals(name, "localhost")) return true;
-
-	const std::string::size_type dot = name.rfind('.');
-	if (dot == std::string::npos) return false;
-
-	const std::string suffix = name.substr(dot);
-	return Samurai::Util::iequals(suffix, ".local")
-		|| Samurai::Util::iequals(suffix, ".localhost");
-}
-
 }
 
 
@@ -155,31 +113,12 @@ Samurai::IO::Net::Socks5Handshake::Socks5Handshake(
 }
 
 
-void Samurai::IO::Net::Socks5Handshake::fail(Samurai::IO::Net::SocketError code, const char* message)
-{
-	status = Status::Failed;
-	error = code;
-	error_message = message;
-	out.clear();
-	out_sent = 0;
-	need = 0;
-}
-
-
 void Samurai::IO::Net::Socks5Handshake::expect(Step next, size_t bytes)
 {
 	step = next;
 	need = bytes;
 	in.clear();
 	status = Status::NeedRead;
-}
-
-
-void Samurai::IO::Net::Socks5Handshake::queue(const std::string& bytes)
-{
-	out = bytes;
-	out_sent = 0;
-	status = Status::NeedWrite;
 }
 
 
@@ -247,21 +186,11 @@ bool Samurai::IO::Net::Socks5Handshake::encodeRequest()
 	InetAddress address(target);
 	const bool is_literal = (address.getType() != InetAddress::Version::Unspecified);
 
-	if (!settings.getAllowPrivateTargets())
+	if (!settings.allowsTarget(target))
 	{
-		if (is_literal && is_local_address(address))
-		{
-			fail(SocketError::ProxyRefused,
-			     "Refusing to ask a proxy for a peer on the local network");
-			return false;
-		}
-
-		if (!is_literal && is_local_name(target))
-		{
-			fail(SocketError::ProxyRefused,
-			     "Refusing to ask a proxy for a peer on the local network");
-			return false;
-		}
+		fail(SocketError::ProxyRefused,
+		     "Refusing to ask a proxy for a peer on the local network");
+		return false;
 	}
 
 	InetSocketAddress sa(address, target_port);
@@ -300,13 +229,6 @@ bool Samurai::IO::Net::Socks5Handshake::encodeRequest()
 
 	request = encoded;
 	return true;
-}
-
-
-std::string_view Samurai::IO::Net::Socks5Handshake::outgoing() const
-{
-	if (out_sent >= out.size()) return std::string_view();
-	return std::string_view(out).substr(out_sent);
 }
 
 
@@ -539,99 +461,5 @@ bool Samurai::IO::Net::Socks5Handshake::consumeStep(const char* data, size_t len
 	return false;
 }
 
-
-Samurai::IO::Net::SocketError Samurai::IO::Net::Socks5Handshake::getError(const char*& message) const
-{
-	message = error_message;
-	return error;
-}
-
-
-void Samurai::IO::Net::Socks5Handshake::closed()
-{
-	if (status == Status::Done || status == Status::Failed) return;
-	fail(SocketError::ProxyProtocol, "Proxy closed the connection during the handshake");
-}
-
-
-Samurai::IO::Net::Socks5Handshake::Status
-Samurai::IO::Net::socks5_pump(Samurai::IO::Net::Socks5Handshake& handshake, socket_t sd,
-                              bool& want_write, std::error_code& ec)
-{
-	using Status = Samurai::IO::Net::Socks5Handshake::Status;
-
-	want_write = false;
-	ec.clear();
-
-	while (true)
-	{
-		if (handshake.getStatus() == Status::NeedWrite)
-		{
-			const std::string_view pending = handshake.outgoing();
-			const ssize_t sent = ::send(sd, pending.data(), pending.size(),
-			                            Samurai::IO::Net::send_flags);
-
-			if (sent < 0)
-			{
-				const int err = Samurai::IO::Net::net_error();
-				if (err == EAGAIN || err == EWOULDBLOCK || err == EINTR)
-				{
-					want_write = true;
-					return handshake.getStatus();
-				}
-				ec = Samurai::system_error(err);
-				return handshake.getStatus();
-			}
-
-			handshake.consumeOutgoing((size_t) sent);
-
-			/* A short write leaves the rest for the write notifier. */
-			if (handshake.getStatus() == Status::NeedWrite)
-			{
-				want_write = true;
-				return handshake.getStatus();
-			}
-
-			continue;
-		}
-
-		if (handshake.getStatus() == Status::NeedRead)
-		{
-			char buf[Samurai::IO::Net::Socks5Handshake::MAX_STEP];
-			const size_t want = handshake.wanted();
-
-			/* wanted() is bounded by the grammar, so this cannot be exceeded
-			   unless the handshake is in a state it should not be in. */
-			if (!want || want > sizeof(buf))
-			{
-				handshake.closed();
-				return handshake.getStatus();
-			}
-
-			const ssize_t got = ::recv(sd, buf, want, 0);
-
-			if (got < 0)
-			{
-				const int err = Samurai::IO::Net::net_error();
-				if (err == EAGAIN || err == EWOULDBLOCK || err == EINTR)
-					return handshake.getStatus();
-				ec = Samurai::system_error(err);
-				return handshake.getStatus();
-			}
-
-			if (got == 0)
-			{
-				handshake.closed();
-				return handshake.getStatus();
-			}
-
-			size_t consumed = 0;
-			handshake.feed(buf, (size_t) got, consumed);
-			continue;
-		}
-
-		return handshake.getStatus();
-	}
-}
 
 // eof

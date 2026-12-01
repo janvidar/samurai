@@ -176,6 +176,21 @@ void Samurai::IO::Net::HTTP::Client::internal_start()
 
 	secure = is_https;
 
+	/*
+	 * A copy, since the default may move before the request is done. An HTTP
+	 * proxy is asked to fetch an http:// URL itself, in absolute form, rather
+	 * than for a tunnel to it: many allow CONNECT to port 443 only.
+	 */
+	const ProxySettings proxy = options.proxy ? *options.proxy : ProxySettings::getDefault();
+	forwarded = is_http && proxy.getKind() == ProxySettings::Kind::Http;
+
+	if (forwarded && !proxy.allowsTarget(url.getHostname()))
+	{
+		internal_fail(Status::ConnectFailed,
+		              "Refusing to ask a proxy for a peer on the local network");
+		return;
+	}
+
 	if (method == Method::Head) parser.expectNoBody();
 
 	/*
@@ -197,9 +212,15 @@ void Samurai::IO::Net::HTTP::Client::internal_start()
 	for (const auto& [name, value] : extra.all())
 		headers.set(name, value);
 
+	/* Only here, where the proxy itself reads the request. Through a tunnel or
+	   with no proxy it is the server that would be handed the password. */
+	if (forwarded && proxy.hasCredentials())
+		headers.set("Proxy-Authorization", proxy.getBasicAuthorization());
+
 	std::string head;
 	head += toString(method);
 	head += ' ';
+	if (forwarded) head += "http://" + host_header(url);
 	head += url.getFile();
 	head += " HTTP/1.1\r\n";
 
@@ -215,22 +236,22 @@ void Samurai::IO::Net::HTTP::Client::internal_start()
 	outgoing.append(head);
 	if (has_body) outgoing.append(body.data(), body.size());
 
-	socket = Socket::create(loop, this, url.getHostname(), url.getEffectivePort());
+	socket = forwarded
+		? Socket::create(loop, this, proxy.getHost(), proxy.getPort())
+		: Socket::create(loop, this, url.getHostname(), url.getEffectivePort());
 	if (!socket)
 	{
 		internal_fail(Status::ConnectFailed, "could not create a socket");
 		return;
 	}
 
-	/* Only when the caller named one: a socket already starts from the process
-	   default, and setting it from that here would be the same value written
-	   twice - and would quietly become wrong if the default moved. */
-	if (options.proxy) socket->setProxy(*options.proxy);
+	/* Forwarding, the proxy is the peer, and is not reached through itself. */
+	socket->setProxy(forwarded ? ProxySettings() : proxy);
 
 	/* Before connect(), which is the only moment a source address can be
 	   chosen. Not set under a proxy: the connection is to the proxy, so binding
 	   a source for it says nothing about which address the far end sees. */
-	if (options.localAddress && !socket->isProxied())
+	if (options.localAddress && !forwarded && !socket->isProxied())
 		socket->setLocalAddress(*options.localAddress);
 
 	busy = true;
@@ -269,6 +290,14 @@ void Samurai::IO::Net::HTTP::Client::internal_fail(Status why, const char* msg)
 void Samurai::IO::Net::HTTP::Client::internal_complete()
 {
 	if (reported) return;
+
+	/* The proxy's answer rather than the server's, and reported as it is when a
+	   tunnel is refused for the same reason. */
+	if (forwarded && parser.getResponse().getStatusCode() == 407)
+	{
+		internal_fail(Status::ConnectFailed, "Proxy rejected the credentials, or requires some");
+		return;
+	}
 
 	/* A followed redirect is not an outcome: a new request is in flight and this
 	   one has nothing to report. */

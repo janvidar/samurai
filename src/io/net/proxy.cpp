@@ -4,9 +4,11 @@
  */
 
 #include <samurai/samurai.h>
+#include <samurai/io/net/inetaddress.h>
 #include <samurai/io/net/proxy.h>
 #include <samurai/io/net/url.h>
 #include <samurai/stdc.h>
+#include <samurai/util/string.h>
 
 namespace {
 
@@ -17,6 +19,76 @@ const size_t SOCKS5_MAX_CREDENTIAL = 255;
    Tor's SocksPort is 9050 instead, which is why ProxySettings::tor() exists
    rather than leaving a caller to remember it. */
 const uint16_t SOCKS5_DEFAULT_PORT = 1080;
+
+/* Basic has no limit of its own. This one keeps a request within what proxies
+   take for a whole header block, with room for a token used as a password. */
+const size_t HTTP_MAX_CREDENTIAL = 4096;
+
+/* What http:// means when it names no port. */
+const uint16_t HTTP_DEFAULT_PORT = 80;
+
+std::string base64(const std::string& text)
+{
+	static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	std::string out;
+	out.reserve((text.size() + 2) / 3 * 4);
+
+	for (size_t n = 0; n < text.size(); n += 3)
+	{
+		const size_t have = text.size() - n;
+		uint32_t group = (uint32_t) (uint8_t) text[n] << 16;
+		if (have > 1) group |= (uint32_t) (uint8_t) text[n + 1] << 8;
+		if (have > 2) group |= (uint32_t) (uint8_t) text[n + 2];
+
+		out += digits[group >> 18 & 0x3f];
+		out += digits[group >> 12 & 0x3f];
+		out += have > 1 ? digits[group >> 6 & 0x3f] : '=';
+		out += have > 2 ? digits[group & 0x3f] : '=';
+	}
+	return out;
+}
+
+
+/**
+ * Whether an address is one the proxy has no business being asked for.
+ *
+ * Tor routes none of these - no exit relay carries RFC 1918, loopback or
+ * link-local - so asking can only fail. On a proxy that is not Tor it can
+ * succeed, which is worse: a peer the program did not pick for itself would
+ * turn the proxy into a way to reach machines on its network.
+ *
+ * isValid() is part of the test rather than a separate one: it already rejects
+ * 0.0.0.0, the unspecified address and 240.0.0.0/4, none of which name a peer.
+ */
+bool is_local_address(const Samurai::IO::Net::InetAddress& address)
+{
+	return !address.isValid()
+		|| address.isLoopback()
+		|| address.isPrivate()
+		|| address.isLinkLocal()
+		|| address.isMulticast();
+}
+
+
+/**
+ * The names that mean "this machine" or "this network" without being literals.
+ *
+ * A proxy resolves a name on the far side, so what one resolves to is not
+ * knowable here and is deliberately not checked. These three are the exception:
+ * they cannot mean anything else, and each is a plausible slip rather than a
+ * contrived one.
+ */
+bool is_local_name(const std::string& name)
+{
+	if (Samurai::Util::iequals(name, "localhost")) return true;
+
+	const std::string::size_type dot = name.rfind('.');
+	if (dot == std::string::npos) return false;
+
+	const std::string suffix = name.substr(dot);
+	return Samurai::Util::iequals(suffix, ".local")
+		|| Samurai::Util::iequals(suffix, ".localhost");
+}
 
 /*
  * The process default. A function-local static rather than a namespace-scope
@@ -33,7 +105,13 @@ Samurai::IO::Net::ProxySettings& defaultProxy()
 
 
 Samurai::IO::Net::ProxySettings::ProxySettings(const std::string& host_, uint16_t port_)
-	: kind(host_.empty() || port_ == 0 ? Kind::None : Kind::Socks5)
+	: ProxySettings(Kind::Socks5, host_, port_)
+{
+}
+
+
+Samurai::IO::Net::ProxySettings::ProxySettings(Kind kind_, const std::string& host_, uint16_t port_)
+	: kind(host_.empty() || port_ == 0 ? Kind::None : kind_)
 	, host(host_)
 	, port(port_)
 {
@@ -48,6 +126,12 @@ Samurai::IO::Net::ProxySettings::ProxySettings(const std::string& host_, uint16_
 }
 
 
+Samurai::IO::Net::ProxySettings Samurai::IO::Net::ProxySettings::http(const std::string& host, uint16_t port)
+{
+	return ProxySettings(Kind::Http, host, port);
+}
+
+
 Samurai::IO::Net::ProxySettings Samurai::IO::Net::ProxySettings::tor()
 {
 	return ProxySettings("127.0.0.1", 9050);
@@ -59,6 +143,21 @@ Samurai::IO::Net::ProxySettings Samurai::IO::Net::ProxySettings::fromURL(const S
 	if (!url.isValid()) return ProxySettings();
 
 	const std::string scheme = url.getScheme();
+
+	if (Samurai::Util::iequals(scheme, "http"))
+	{
+		ProxySettings settings = http(url.getHostname(),
+			url.getPort() ? url.getPort() : HTTP_DEFAULT_PORT);
+
+		std::string user;
+		std::string pass;
+		if (!Samurai::Util::percent_decode(url.getUsername(), user)
+		 || !Samurai::Util::percent_decode(url.getPassword(), pass)
+		 || !settings.setCredentials(user, pass))
+			return ProxySettings();
+
+		return settings;
+	}
 
 	/* socks5h:// is the same thing here: a name is never resolved locally, so
 	   there is no other spelling to distinguish it from. */
@@ -99,12 +198,31 @@ Samurai::IO::Net::ProxySettings Samurai::IO::Net::ProxySettings::fromString(cons
 
 bool Samurai::IO::Net::ProxySettings::setCredentials(const std::string& user, const std::string& pass)
 {
-	if (user.size() > SOCKS5_MAX_CREDENTIAL) return false;
-	if (pass.size() > SOCKS5_MAX_CREDENTIAL) return false;
+	const size_t limit = kind == Kind::Http ? HTTP_MAX_CREDENTIAL : SOCKS5_MAX_CREDENTIAL;
+	if (user.size() > limit) return false;
+	if (pass.size() > limit) return false;
+	if (kind == Kind::Http && user.find(':') != std::string::npos) return false;
 
 	username = user;
 	password = pass;
 	return true;
+}
+
+
+std::string Samurai::IO::Net::ProxySettings::getBasicAuthorization() const
+{
+	if (kind != Kind::Http || !hasCredentials()) return std::string();
+	return "Basic " + base64(username + ":" + password);
+}
+
+
+bool Samurai::IO::Net::ProxySettings::allowsTarget(const std::string& target) const
+{
+	if (allow_private) return true;
+
+	const InetAddress address(target);
+	return address.getType() != InetAddress::Version::Unspecified
+		? !is_local_address(address) : !is_local_name(target);
 }
 
 

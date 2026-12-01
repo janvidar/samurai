@@ -48,7 +48,7 @@ static int   arg_local_port = 0;
 static char* arg_local_addr = 0;
 static char* arg_addr       = 0;
 static int   arg_port       = 0;
-static char* arg_socks5     = 0;
+static char* arg_proxy      = 0;
 static char* arg_socks_user = 0;
 static char* arg_socks_pass = 0;
 static bool  arg_tor        = false;
@@ -354,6 +354,8 @@ void print_usage(const char* cmd)
 "        -w secs                 timeout for connects and final net reads\n"
 // "        -x tos                  set Type Of Service\n"
 "        -z                      zero-I/O mode [used for scanning]\n"
+"        --proxy url             reach the peer through socks5://host:port or\n"
+"                                http://[user:pass@]host:port\n"
 "        --socks5 host:port      reach the peer through a SOCKS5 proxy. The\n"
 "                                peer's name is sent to the proxy and never\n"
 "                                resolved here.\n"
@@ -403,7 +405,8 @@ void parse_args(int argc, char** argv)
 			CHECK_STR_ARG("-s", arg_local_addr);
 			CHECK_INT_ARG("-w", arg_timeout);
 			CHECK_STR_ARG("-o", arg_hexdump);
-			CHECK_STR_ARG("--socks5", arg_socks5);
+			CHECK_STR_ARG("--proxy", arg_proxy);
+			CHECK_STR_ARG("--socks5", arg_proxy);
 			CHECK_STR_ARG("--socks5-user", arg_socks_user);
 			CHECK_STR_ARG("--socks5-pass", arg_socks_pass);
 
@@ -437,15 +440,15 @@ void parse_args(int argc, char** argv)
  */
 static bool apply_proxy_args(const char* cmd)
 {
-	if (!arg_socks5 && !arg_tor) return true;
+	if (!arg_proxy && !arg_tor) return true;
 
-	Samurai::IO::Net::ProxySettings proxy = arg_socks5
-		? Samurai::IO::Net::ProxySettings::fromString(arg_socks5)
+	Samurai::IO::Net::ProxySettings proxy = arg_proxy
+		? Samurai::IO::Net::ProxySettings::fromString(arg_proxy)
 		: Samurai::IO::Net::ProxySettings::tor();
 
 	if (!proxy.isEnabled())
 	{
-		fprintf(stderr, "%s: not a usable SOCKS5 proxy: %s\n", cmd, arg_socks5);
+		fprintf(stderr, "%s: not a usable proxy: %s\n", cmd, arg_proxy);
 		return false;
 	}
 
@@ -454,7 +457,7 @@ static bool apply_proxy_args(const char* cmd)
 		if (!proxy.setCredentials(arg_socks_user ? arg_socks_user : "",
 		                          arg_socks_pass ? arg_socks_pass : ""))
 		{
-			fprintf(stderr, "%s: SOCKS5 credentials are too long\n", cmd);
+			fprintf(stderr, "%s: the proxy cannot be sent those credentials\n", cmd);
 			return false;
 		}
 	}
@@ -466,7 +469,7 @@ static bool apply_proxy_args(const char* cmd)
 	Samurai::IO::Net::ProxySettings::setDefault(proxy);
 
 	if (arg_verbose)
-		fprintf(stderr, "%s: using SOCKS5 proxy %s\n", cmd, proxy.toString().c_str());
+		fprintf(stderr, "%s: using proxy %s\n", cmd, proxy.toString().c_str());
 
 	return true;
 }
