@@ -214,6 +214,7 @@ set(SAMURAI_SOURCES
     src/crypto/digest/sha.cpp
     src/crypto/digest/tiger.cpp
     src/crypto/ed25519.cpp
+    src/crypto/mldsa.cpp
     src/crypto/hmac.cpp)
 
 # The sources are compiled once into an object library, and the enabled

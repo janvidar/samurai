@@ -87,6 +87,7 @@ exotic_add_tests(autotest
         exotic/buffer_binary.tcc
         exotic/compression.tcc
         exotic/ed25519.tcc
+        exotic/mldsa.tcc
         exotic/eventloop.tcc
         exotic/file.tcc
         exotic/hash_sha.tcc
