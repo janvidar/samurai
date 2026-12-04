@@ -302,6 +302,13 @@ EXO_TEST(tls_peer_certificate_is_the_one_we_serve,
 	return seen.has_value() && *seen == expected;
 });
 
+/* LibreSSL does not say which key exchange it used. Outside the test: MSVC takes no directives in a macro's arguments. */
+#if defined(LIBRESSL_VERSION_NUMBER)
+constexpr bool TLS_NAMES_THE_GROUP = false;
+#else
+constexpr bool TLS_NAMES_THE_GROUP = true;
+#endif
+
 EXO_TEST(tls_nothing_is_negotiated_before_a_handshake,
 {
 	Samurai::IO::Net::OpenSSL tls;
@@ -321,9 +328,7 @@ EXO_TEST(tls_both_ends_say_what_the_handshake_settled_on,
 	EXO_ASSERT(client->version == server->version && client->cipher == server->cipher);
 	/* TLS 1.3 is preferred, and its suites are all named TLS_..., as the cipher is here. */
 	EXO_ASSERT(client->version == "TLSv1.3" && client->cipher.rfind("TLS_", 0) == 0);
-#if !defined(LIBRESSL_VERSION_NUMBER)
-	EXO_ASSERT(!client->group.empty() && client->group == server->group);
-#endif
+	EXO_ASSERT(!TLS_NAMES_THE_GROUP || (!client->group.empty() && client->group == server->group));
 	return true;
 });
 
