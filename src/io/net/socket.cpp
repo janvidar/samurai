@@ -1161,6 +1161,11 @@ std::optional<Samurai::IO::Net::TlsFactory::Sha256Digest> Samurai::IO::Net::Sock
 	return tls->getPeerCertificateSHA256();
 }
 
+std::optional<Samurai::IO::Net::TlsFactory::Negotiated> Samurai::IO::Net::Socket::TLSgetNegotiated() const {
+	if (!isSecure()) return std::nullopt;
+	return tls->getNegotiated();
+}
+
 
 void Samurai::IO::Net::Socket::TLSsendGoodbye() {
 	if (tls && (state == SocketState::SSLConnected || state == SocketState::SSLBye)) {

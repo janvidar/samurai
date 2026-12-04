@@ -1274,6 +1274,24 @@ std::optional<Samurai::IO::Net::TlsFactory::Sha256Digest> Samurai::IO::Net::Open
 	return found;
 }
 
+std::optional<Samurai::IO::Net::TlsFactory::Negotiated> Samurai::IO::Net::OpenSSL::getNegotiated() const
+{
+	if (!ssl || !SSL_is_init_finished(ssl)) return std::nullopt;
+	const SSL_CIPHER* cipher = SSL_get_current_cipher(ssl);
+	if (!cipher) return std::nullopt;
+
+	Negotiated out;
+	out.version = SSL_get_version(ssl);
+	out.cipher = SSL_CIPHER_get_name(cipher);
+#if !defined(LIBRESSL_VERSION_NUMBER) && OPENSSL_VERSION_NUMBER >= 0x30200000L
+	if (const char* group = SSL_get0_group_name(ssl)) out.group = group;
+#elif !defined(LIBRESSL_VERSION_NUMBER)
+	const int nid = SSL_get_negotiated_group(ssl);
+	if (const char* group = nid > 0 ? SSL_group_to_name(ssl, nid) : nullptr) out.group = group;
+#endif
+	return out;
+}
+
 Samurai::IO::Net::TlsFactory::TlsStatus Samurai::IO::Net::OpenSSL::sendGoodbye() {
 
 	if (!ssl) return Samurai::IO::Net::TlsFactory::TlsStatus::Ok;

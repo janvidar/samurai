@@ -286,6 +286,9 @@ class Socket :
 		 */
 		std::optional<TlsFactory::Sha256Digest> TLSgetPeerCertificateSHA256();
 
+		/** What TLS on this socket settled on; nothing unless it is encrypted right now. */
+		std::optional<TlsFactory::Negotiated> TLSgetNegotiated() const;
+
 		/**
 		 * Whether traffic on this socket is encrypted, right now.
 		 *

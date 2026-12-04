@@ -302,6 +302,31 @@ EXO_TEST(tls_peer_certificate_is_the_one_we_serve,
 	return seen.has_value() && *seen == expected;
 });
 
+EXO_TEST(tls_nothing_is_negotiated_before_a_handshake,
+{
+	Samurai::IO::Net::OpenSSL tls;
+	return !tls.getNegotiated().has_value();
+});
+
+EXO_TEST(tls_both_ends_say_what_the_handshake_settled_on,
+{
+	if (!tls_test_keys_claimed().ready) return false;
+
+	TlsSession session;
+	if (!session.ok) return false;
+
+	const auto client = session.client.getNegotiated();
+	const auto server = session.server.getNegotiated();
+	EXO_ASSERT(client && server);
+	EXO_ASSERT(client->version == server->version && client->cipher == server->cipher);
+	/* TLS 1.3 is preferred, and its suites are all named TLS_..., as the cipher is here. */
+	EXO_ASSERT(client->version == "TLSv1.3" && client->cipher.rfind("TLS_", 0) == 0);
+#if !defined(LIBRESSL_VERSION_NUMBER)
+	EXO_ASSERT(!client->group.empty() && client->group == server->group);
+#endif
+	return true;
+});
+
 EXO_TEST(tls_client_to_server_round_trip,
 {
 	if (!tls_test_keys_claimed().ready) return false;

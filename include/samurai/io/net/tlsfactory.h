@@ -73,6 +73,16 @@ class TlsFactory {
 		 */
 		virtual std::optional<Sha256Digest> getPeerCertificateSHA256() = 0;
 
+		/** What a completed handshake settled on, in the TLS library's own names. */
+		struct Negotiated {
+			std::string version; /**< e.g. "TLSv1.3" */
+			std::string cipher;  /**< e.g. "TLS_AES_256_GCM_SHA384" */
+			std::string group;   /**< the key exchange, e.g. "X25519MLKEM768"; empty where unknown */
+		};
+
+		/** Nothing until the handshake has completed. */
+		virtual std::optional<Negotiated> getNegotiated() const = 0;
+
 		/**
 		 * Initialize SSL contexts, etc.
 		 */

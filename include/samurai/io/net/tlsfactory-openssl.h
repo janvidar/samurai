@@ -33,6 +33,7 @@ class OpenSSL final : public TlsFactory {
 		TlsStatus sendGoodbye() override;
 
 		std::optional<Sha256Digest> getPeerCertificateSHA256() override;
+		std::optional<Negotiated> getNegotiated() const override;
 
 		ssize_t write(const char* data, size_t length, TlsStatus& status) override;
 		ssize_t read(char* data, size_t length, TlsStatus& status) override;
