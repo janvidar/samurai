@@ -32,11 +32,11 @@ jobs:
       # Checked out beside each other rather than into the workspace root: the
       # exotic test framework is looked for next to this checkout, and without it
       # CMake skips the whole suite and the run would pass having tested nothing.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
@@ -68,11 +68,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
@@ -104,11 +104,11 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
@@ -136,18 +136,18 @@ jobs:
     runs-on: windows-2022
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
 
       # vcpkg's built packages kept between runs: building OpenSSL takes minutes.
       - name: Cache vcpkg packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/vcpkg-cache
           key: vcpkg-${{ runner.os }}-openssl-zlib-bzip2-v1
@@ -161,7 +161,22 @@ jobs:
           choco install -y ninja
           vcpkg install openssl:x64-windows zlib:x64-windows bzip2:x64-windows
 
-      - uses: ilammy/msvc-dev-cmd@v1
+      - name: MSVC environment
+        shell: pwsh
+        # What ilammy/msvc-dev-cmd did, which has no release on Node 24: vcvars64.bat's
+        # changes to the environment, kept for the steps after this one.
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'no Visual Studio with the C++ tools' }
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$' -and $before[$matches[1]] -ne $matches[2]) {
+              "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          if ($LASTEXITCODE) { throw "vcvars64.bat failed: $LASTEXITCODE" }
 
       - name: Configure
         shell: bash
