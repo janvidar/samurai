@@ -74,6 +74,10 @@ class ProbeSocket final : public Samurai::IO::Net::SocketBase
 		   the loop's monitor, which is not the one under test. */
 		void setTrigger(Triggers trig) { monitor_trigger = trig; }
 
+		/* What a TLS socket would hold above its descriptor. */
+		size_t buffered = 0;
+		size_t bufferedInput() const override { return buffered; }
+
 	private:
 		ProbeSocket(socket_t fd, const Samurai::IO::Net::SocketAddress& addr)
 			: Samurai::IO::Net::SocketBase(*::loop, fd, addr) { }
@@ -368,6 +372,33 @@ EXO_TEST(monitor_select_modify_changes_the_trigger,
 	const bool ok = probe->events > 0 && any(probe->last & Triggers::Write);
 	monitor.remove(probe.get());
 	return ok;
+});
+
+/*
+ * Input held above the descriptor is delivered as a read, but only to a socket
+ * that asks to read: one paused to slow it down would otherwise be woken on
+ * every pass, and the poll never left to block.
+ */
+EXO_TEST(monitor_buffered_input_waits_while_reading_is_off,
+{
+	Pair pair;
+	if (!pair.valid()) return false;
+
+	Samurai::IO::Net::PollSocketMonitor monitor;
+	std::shared_ptr<ProbeSocket> probe = adopt(pair.fd[0], Triggers::None);
+	probe->buffered = 5;
+	monitor.add(probe.get());
+
+	monitor.wait(0);
+	const bool quiet = probe->events == 0;
+
+	probe->setTrigger(Triggers::Read);
+	monitor.modify(probe.get());
+	monitor.wait(0);
+	const bool told = probe->events > 0 && any(probe->last & Triggers::Read);
+
+	monitor.remove(probe.get());
+	return quiet && told;
 });
 
 /*

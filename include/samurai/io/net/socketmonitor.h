@@ -221,6 +221,9 @@ class SocketMonitor
 		 */
 		void pauseWatch(socket_t fd, Watch& watch, SocketBase* socket, Triggers trig);
 
+		/** Whether the socket holds buffered input, and still asks to be told of input. */
+		static bool holdsWantedInput(const Watch& watch);
+
 		/** Put back whatever has waited long enough, and say when the next is due. */
 		int resumePaused();
 

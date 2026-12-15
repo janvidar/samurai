@@ -203,6 +203,16 @@ void Samurai::IO::Net::SocketMonitor::wait(int time_ms)
 }
 
 
+bool Samurai::IO::Net::SocketMonitor::holdsWantedInput(const Watch& watch)
+{
+	/* A socket that has stopped asking to read is not told about what it holds,
+	   or one paused to slow it down would be woken, and the poll kept from
+	   blocking, for as long as its last record lasts. */
+	const std::shared_ptr<SocketBase> socket = watch.socket.lock();
+	return socket && any(socket->getMonitorTrigger() & Triggers::Read) && socket->bufferedInput();
+}
+
+
 bool Samurai::IO::Net::SocketMonitor::haveBufferedInput() const
 {
 	for (const auto& [fd, watch] : registry)
@@ -212,8 +222,7 @@ bool Samurai::IO::Net::SocketMonitor::haveBufferedInput() const
 		   the backoff exists to stop, arrived at from the other side. */
 		if (watch.paused) continue;
 
-		const std::shared_ptr<SocketBase> socket = watch.socket.lock();
-		if (socket && socket->bufferedInput())
+		if (holdsWantedInput(watch))
 			return true;
 	}
 	return false;
@@ -232,8 +241,7 @@ void Samurai::IO::Net::SocketMonitor::dispatchBufferedInput()
 	{
 		if (watch.paused) continue;
 
-		const std::shared_ptr<SocketBase> socket = watch.socket.lock();
-		if (socket && socket->bufferedInput())
+		if (holdsWantedInput(watch))
 			ready.push_back(fd);
 	}
 
