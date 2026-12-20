@@ -1067,6 +1067,23 @@ EXO_TEST(file_resolve_tilde_expands_to_the_home_directory,
 });
 
 /*
+ * The static exists() reads a name the way a File does, '~' and all, so a caller
+ * that checks a name and then opens it as a File is asking about the same file.
+ */
+EXO_TEST(file_exists_expands_tilde_like_a_file_does,
+{
+	const std::string home = home_directory();
+	if (home.empty()) EXO_SKIP("HOME is unset or not absolute");
+
+	EXO_ASSERT(Samurai::IO::File::exists("~"));
+	EXO_ASSERT(Samurai::IO::File::exists("~/"));
+	EXO_ASSERT(Samurai::IO::File::exists("~/.") == Samurai::IO::File("~/.").exists());
+	EXO_ASSERT(!Samurai::IO::File::exists("~/samurai-test-nothing-is-called-this-3f9a1c"));
+	EXO_ASSERT(!Samurai::IO::File::exists(0));
+	return true;
+});
+
+/*
  * Only a '~' that is the whole path or is followed by a separator expands.
  * Anywhere else it is a character in a name like any other.
  */

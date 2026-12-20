@@ -580,11 +580,12 @@ bool Samurai::IO::File::isDirectory() const
 	return std::filesystem::is_directory(filename, ec) && !ec;
 }
 
+/* Resolved as a File would resolve it, '~' included: a caller asking this about
+   a name it will then open as a File has to get the answer for the same file. */
 bool Samurai::IO::File::exists(const char* path)
 {
-	struct stat info;
-	int retval = stat(path, &info);
-	return (retval != -1);
+	if (!path) return false;
+	return Samurai::IO::File(path).exists();
 }
 
 /* A question about the name, not about the descriptor, so it does not go
