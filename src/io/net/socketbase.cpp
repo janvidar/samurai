@@ -147,7 +147,9 @@ bool Samurai::IO::Net::SocketBase::bind(Samurai::IO::Net::SocketAddress* sa, std
 
 
 uint16_t Samurai::IO::Net::SocketBase::getLocalPort() const {
-	if (state != SocketState::Connected && state != SocketState::Connecting && state != SocketState::Listening) return 0;
+	/* Encrypted or becoming so, it is the same connection on the same port. */
+	if (state != SocketState::Connected && state != SocketState::Connecting && state != SocketState::Listening
+	    && state != SocketState::SSLHandshake && state != SocketState::SSLConnected) return 0;
 	/* Room for either family: Winsock refuses a buffer too short for an IPv6
 	   address, where Linux truncates it. The port sits at the same offset in both. */
 	sockaddr_storage localaddr;

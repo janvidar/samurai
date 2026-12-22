@@ -1196,6 +1196,18 @@ EXO_TEST(sockets_tls_carries_data_client_to_server,
 	return receive(fix.server(), message.size()) == message;
 });
 
+/* Each end still names its port, as it did before the handshake. */
+EXO_TEST(sockets_tls_keeps_its_local_port,
+{
+	TlsFixture fix;
+	if (!fix.ready) return false;
+
+	return fix.server()->getLocalPort() == fix.tcp.port
+		&& fix.client()->getPort() == fix.tcp.port
+		&& fix.client()->getLocalPort() != 0
+		&& fix.client()->getLocalPort() == fix.server()->getPort();
+});
+
 EXO_TEST(sockets_tls_carries_data_server_to_client,
 {
 	TlsFixture fix;
