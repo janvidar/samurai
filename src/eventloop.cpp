@@ -19,11 +19,13 @@ Samurai::EventLoop::EventLoop()
 
 Samurai::EventLoop::EventLoop(std::unique_ptr<IO::Net::SocketMonitor> monitor)
 	: keys(std::make_unique<IO::Net::TlsContext>())
+	, anonymous(std::make_unique<IO::Net::TlsContext>())
 	, poll(std::move(monitor))
 	, timerManager(std::make_unique<TimerManager>())
 	, counters(std::make_unique<IO::Net::BandwidthManager>())
 	, messageHandler(std::make_unique<MessageHandler>())
 {
+	anonymous->presentNothing();
 	if (poll) poll->setTimers(timerManager.get());
 }
 
@@ -56,6 +58,7 @@ Samurai::TimerManager& Samurai::EventLoop::timers() { return *timerManager; }
 Samurai::MessageHandler& Samurai::EventLoop::messages() { return *messageHandler; }
 Samurai::IO::Net::BandwidthManager& Samurai::EventLoop::bandwidth() { return *counters; }
 Samurai::IO::Net::TlsContext& Samurai::EventLoop::tls() { return *keys; }
+Samurai::IO::Net::TlsContext& Samurai::EventLoop::anonymousTls() { return *anonymous; }
 
 Samurai::IO::Net::DNS::ResolverPool& Samurai::EventLoop::resolver()
 {

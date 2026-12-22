@@ -404,6 +404,7 @@ class TlsCannedServer
 	public:
 		std::string reply;
 		std::string request;
+		bool demand_certificate = false;
 
 		explicit TlsCannedServer(std::string canned) : reply(std::move(canned))
 		{
@@ -439,8 +440,10 @@ class TlsCannedServer
 			accepted->setEventHandler(this);
 
 			const bool untrusted = Samurai::IO::Net::TlsFactory::defaultAllowUntrusted();
-			Samurai::IO::Net::TlsFactory::setDefaultAllowUntrusted(true);
+			Samurai::IO::Net::TlsFactory::setDefaultAllowUntrusted(!demand_certificate);
+			Samurai::IO::Net::TlsFactory::setDefaultRequireClientCertificate(demand_certificate);
 			const bool initialized = accepted->TLSInitialize(true);
+			Samurai::IO::Net::TlsFactory::setDefaultRequireClientCertificate(false);
 			Samurai::IO::Net::TlsFactory::setDefaultAllowUntrusted(untrusted);
 
 			if (!initialized) { accepted.reset(); return; }
@@ -1012,6 +1015,26 @@ EXO_TEST(http_client_fetches_over_tls,
 		&& events.response.getStatusCode() == 200
 		&& events.response.getBody() == "hello world"
 		&& server.request.find("GET /over-tls ") != std::string::npos;
+});
+
+/* What this client is to its peers is not for a web server to ask, and it is told nothing. */
+EXO_TEST(http_client_presents_no_certificate,
+{
+	TlsCannedServer server(LENGTH_RESPONSE);
+	if (!server.ready()) return false;
+
+	/* The anchor would have the server accept the process's own certificate. */
+	Samurai::IO::Net::TlsFactory::clearTrustAnchors();
+	Samurai::IO::Net::TlsFactory::addTrustAnchor(tls_test_keys().cert_path.c_str());
+	server.demand_certificate = true;
+
+	ClientRecorder events;
+	Client client(*loop, &events);
+	client.get(server.url("/who-are-you"));
+	http_pump([&] { return events.done; });
+
+	Samurai::IO::Net::TlsFactory::clearTrustAnchors();
+	return events.done && !events.ok && server.request.empty();
 });
 
 /*

@@ -41,6 +41,9 @@ class TlsContext {
 		/** Present these two files from now on; connections already made keep theirs. */
 		void setKeys(const char* private_key, const char* certificate);
 
+		/** Present no certificate at all, not even the process's. For connections as a client. */
+		void presentNothing();
+
 		/** Whether setKeys() was called, so this context does not fall back on the process's. */
 		bool hasKeys() const { return pem_key != nullptr; }
 
@@ -54,6 +57,7 @@ class TlsContext {
 	private:
 		std::unique_ptr<Samurai::IO::File> pem_key;
 		std::unique_ptr<Samurai::IO::File> pem_cert;
+		bool nothing = false;
 
 		/* The backend's contexts built from these keys, one per role. */
 		struct Cache;

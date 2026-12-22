@@ -118,15 +118,24 @@ void Samurai::IO::Net::TlsContext::setKeys(const char* private_key, const char* 
 {
 	pem_key = std::make_unique<Samurai::IO::File>(private_key);
 	pem_cert = std::make_unique<Samurai::IO::File>(certificate);
+	nothing = false;
+	generation++;
+}
+
+void Samurai::IO::Net::TlsContext::presentNothing()
+{
+	pem_key.reset();
+	pem_cert.reset();
+	nothing = true;
 	generation++;
 }
 
 Samurai::IO::File* Samurai::IO::Net::TlsContext::getPrivateKey() const
 {
-	return pem_key ? pem_key.get() : TlsFactory::getPrivateKey();
+	return pem_key || nothing ? pem_key.get() : TlsFactory::getPrivateKey();
 }
 
 Samurai::IO::File* Samurai::IO::Net::TlsContext::getCertificate() const
 {
-	return pem_cert ? pem_cert.get() : TlsFactory::getCertificate();
+	return pem_cert || nothing ? pem_cert.get() : TlsFactory::getCertificate();
 }

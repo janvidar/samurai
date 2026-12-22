@@ -34,6 +34,7 @@ class SocketAddress;
 class SocketEventHandler;
 class SocketMonitor;
 class TlsFactory;
+class TlsContext;
 
 
 /**
@@ -280,6 +281,12 @@ class Socket :
 		void TLSsetAllowUntrusted(bool toggle) { allow_untrusted = toggle; }
 
 		/**
+		 * Present 'context''s keys instead of the loop's. Before TLSInitialize(), and
+		 * borrowed: it has to outlive the call to that.
+		 */
+		void TLSsetContext(TlsContext* context) { tls_context = context; }
+
+		/**
 		 * The SHA-256 fingerprint of the certificate the peer presented, as
 		 * TlsFactory::getPeerCertificateSHA256() defines it. False if this is
 		 * not a TLS connection, or the peer sent no certificate.
@@ -389,6 +396,7 @@ class Socket :
 		void internal_tls_handshake();
 		void internal_tls_bye();
 		std::unique_ptr<TlsFactory> tls;
+		TlsContext* tls_context = nullptr;
 
 		/** Whether bytes may pass now: connected, and encrypted if TLS was ever asked for. */
 		bool mayTransfer() const;

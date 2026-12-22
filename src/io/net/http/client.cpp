@@ -411,6 +411,7 @@ void Samurai::IO::Net::HTTP::Client::EventConnected(const Socket*)
 	}
 
 	socket->TLSsetAllowUntrusted(options.allowUntrustedCertificate);
+	if (Samurai::EventLoop* loop = socket->getLoop()) socket->TLSsetContext(&loop->anonymousTls());
 
 	if (!socket->TLSInitialize(false))
 	{

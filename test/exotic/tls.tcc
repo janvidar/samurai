@@ -1780,3 +1780,19 @@ EXO_TEST(tls_context_takes_new_keys_for_new_connections,
 	EXO_ASSERT(served.has_value() && *served == two);
 	return true;
 });
+
+EXO_TEST(tls_a_context_that_presents_nothing_presents_nothing,
+{
+	if (!tls_test_keys_claimed().ready) return false;
+
+	Samurai::IO::Net::TlsContext context;
+	context.presentNothing();
+	EXO_ASSERT(!context.getCertificate() && !context.getPrivateKey());
+	EXO_ASSERT(!context.getOwnCertificateSHA256().has_value());
+
+	/* As a server it has nothing to offer, so no handshake can come of it. */
+	EXO_ASSERT(!served_by(&context).has_value());
+
+	context.setKeys(tls_test_keys().key_path.c_str(), tls_test_keys().cert_path.c_str());
+	return served_by(&context).has_value();
+});

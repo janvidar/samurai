@@ -1091,7 +1091,7 @@ bool Samurai::IO::Net::Socket::TLSInitialize(bool server) {
 		return false;
 	}
 
-	tls = std::make_unique<OpenSSL>(getLoop() ? &getLoop()->tls() : nullptr);
+	tls = std::make_unique<OpenSSL>(tls_context ? tls_context : getLoop() ? &getLoop()->tls() : nullptr);
 
 	if (allow_untrusted) tls->setAllowUntrusted(*allow_untrusted);
 

@@ -1032,7 +1032,7 @@ Samurai::IO::Net::OpenSSL::OpenSSL(TlsContext* context_)
 
 SSL_CTX* Samurai::IO::Net::OpenSSL::sharedContext(bool client)
 {
-	if (!context || !context->hasKeys()) return ssl_shared_context(client, configGeneration());
+	if (!context || (!context->hasKeys() && !context->nothing)) return ssl_shared_context(client, configGeneration());
 
 	if (!context->cache) context->cache = std::make_unique<TlsContext::Cache>();
 	TlsContext::Cache& cache = *context->cache;
