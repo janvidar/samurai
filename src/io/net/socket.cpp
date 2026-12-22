@@ -284,6 +284,11 @@ void Samurai::IO::Net::Socket::handleMonitorEvent(Samurai::IO::Net::SocketMonito
 }
 
 
+bool Samurai::IO::Net::Socket::mayTransfer() const
+{
+	return state == SocketState::SSLConnected || (state == SocketState::Connected && !tls);
+}
+
 size_t Samurai::IO::Net::Socket::bufferedInput() const
 {
 	if (state != SocketState::SSLConnected || !tls) return 0;
@@ -298,9 +303,7 @@ void Samurai::IO::Net::Socket::internal_canRead()
 		return;
 	}
 
-	if (state == SocketState::Connected
-		|| state == SocketState::SSLConnected
-	) {
+	if (mayTransfer()) {
 		if (eventHandler)
 			eventHandler->EventDataAvailable(this);
 	}
@@ -324,9 +327,7 @@ void Samurai::IO::Net::Socket::internal_canWrite()
 		return;
 	}
 
-	if (state == SocketState::Connected
-		|| state == SocketState::SSLConnected
-	)
+	if (mayTransfer())
 	{
 		if (eventHandler)
 			eventHandler->EventCanWrite(this);
@@ -816,9 +817,7 @@ void Samurai::IO::Net::Socket::disconnect() {
 
 
 ssize_t Samurai::IO::Net::Socket::write(const char* data, size_t length) {
-	if (state != SocketState::Connected
-	 && state != SocketState::SSLConnected
-		)
+	if (!mayTransfer())
 	{
 		if (eventHandler) eventHandler->EventError(this, Samurai::IO::Net::SocketError::SocketWrite, "Not connected");
 		return 0;
@@ -884,9 +883,7 @@ ssize_t Samurai::IO::Net::Socket::write(const char* data, size_t length) {
 
 
 ssize_t Samurai::IO::Net::Socket::read(char* data, size_t length) {
-	if (state != SocketState::Connected
-	 && state != SocketState::SSLConnected
-		)
+	if (!mayTransfer())
 	{
 		if (eventHandler) eventHandler->EventError(this, Samurai::IO::Net::SocketError::SocketRead, "Not connected");
 		return 0; // nothing was read.
@@ -941,9 +938,7 @@ ssize_t Samurai::IO::Net::Socket::read(char* data, size_t length) {
 
 
 ssize_t Samurai::IO::Net::Socket::peek(char* data, size_t length) {
-	if (state != SocketState::Connected
-	 && state != SocketState::SSLConnected
-		)
+	if (!mayTransfer())
 	{
 		if (eventHandler) eventHandler->EventError(this, Samurai::IO::Net::SocketError::SocketRead, "Not connected");
 		return 0;
@@ -1139,10 +1134,12 @@ void Samurai::IO::Net::Socket::TLSsendHandshake() {
 				state = SocketState::SSLHandshake; /* try again */
 				break;
 
+			/* A close_notify needs no key to send, so it can come from anybody on the
+			   way: carrying on without TLS would let them have it turned off. */
 			case Samurai::IO::Net::TlsFactory::TlsStatus::Closed:
 				toggleWriteNotifier(false);
-				state = SocketState::Connected;
-				/* wtf? */
+				QERR("TLS was closed before the handshake was through.");
+				internal_error(EPROTO);
 				break;
 
 			case Samurai::IO::Net::TlsFactory::TlsStatus::Error:
@@ -1174,10 +1171,15 @@ void Samurai::IO::Net::Socket::TLSsendGoodbye() {
 		status = tls->sendGoodbye();
 		switch (status) {
 			case Samurai::IO::Net::TlsFactory::TlsStatus::Ok:
-				toggleWriteNotifier(false);
-				state = SocketState::Connected;
+			case Samurai::IO::Net::TlsFactory::TlsStatus::Closed:
+			{
+				/* What follows on the descriptor is nobody's word, so the connection
+				   goes with the TLS it was made for. */
+				const std::shared_ptr<SocketBase> keep = weak_from_this().lock();
 				if (eventHandler) eventHandler->EventTLSDisconnected(this);
+				disconnect();
 				break;
+			}
 
 			case Samurai::IO::Net::TlsFactory::TlsStatus::WantWrite:
 				toggleWriteNotifier(true);
@@ -1187,12 +1189,6 @@ void Samurai::IO::Net::Socket::TLSsendGoodbye() {
 			case Samurai::IO::Net::TlsFactory::TlsStatus::WantRead:
 				toggleWriteNotifier(false);
 				state = SocketState::SSLBye; /* try again */
-				break;
-
-			case Samurai::IO::Net::TlsFactory::TlsStatus::Closed:
-				toggleWriteNotifier(false);
-				state = SocketState::Connected;
-				/* wtf? */
 				break;
 
 			case Samurai::IO::Net::TlsFactory::TlsStatus::Error:
@@ -1221,7 +1217,7 @@ Samurai::IO::ReadResult Samurai::IO::Net::Socket::read(char* data, size_t length
 	transferred = 0;
 	ec.clear();
 
-	if (state != SocketState::Connected && state != SocketState::SSLConnected)
+	if (!mayTransfer())
 	{
 		ec = Samurai::system_error(ENOTCONN);
 		return Samurai::IO::ReadResult::Error;
@@ -1286,7 +1282,7 @@ Samurai::IO::ReadResult Samurai::IO::Net::Socket::peek(char* data, size_t length
 	transferred = 0;
 	ec.clear();
 
-	if (state != SocketState::Connected && state != SocketState::SSLConnected)
+	if (!mayTransfer())
 	{
 		ec = Samurai::system_error(ENOTCONN);
 		return Samurai::IO::ReadResult::Error;
@@ -1339,7 +1335,7 @@ ssize_t Samurai::IO::Net::Socket::write(const char* data, size_t length, std::er
 {
 	ec.clear();
 
-	if (state != SocketState::Connected && state != SocketState::SSLConnected)
+	if (!mayTransfer())
 	{
 		ec = Samurai::system_error(ENOTCONN);
 		return -1;
@@ -1377,7 +1373,7 @@ ssize_t Samurai::IO::Net::Socket::write(std::span<const std::string_view> buffer
 {
 	ec.clear();
 
-	if (state != SocketState::Connected && state != SocketState::SSLConnected)
+	if (!mayTransfer())
 	{
 		ec = Samurai::system_error(ENOTCONN);
 		return -1;

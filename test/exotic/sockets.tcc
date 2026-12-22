@@ -1290,6 +1290,58 @@ EXO_TEST(sockets_tls_the_loop_notices_data_the_descriptor_cannot_report,
 		== message.substr(sizeof(head));
 });
 
+/*
+ * A close_notify sent before there is a key is anybody's to send. The connection
+ * ends there, and what follows it in the clear is never handed over as though it
+ * had come through TLS.
+ */
+EXO_TEST(sockets_tls_closed_during_the_handshake_does_not_go_on_in_the_clear,
+{
+	TcpFixture tcp;
+	if (!tcp.ready || !tls_test_keys_claimed().ready) return false;
+
+	tcp.client->TLSsetAllowUntrusted(true);
+	EXO_ASSERT(tcp.client->TLSInitialize(false));
+	tcp.client->TLSsendHandshake();
+	EXO_ASSERT(pump([&] { return tcp.server_events.data_available; }));
+
+	tcp.client_events.data_available = false;
+	const std::string hello("\x15\x03\x03\x00\x02\x01\x00", 7);
+	EXO_ASSERT(sendAll(tcp.accepted(), hello + "in the clear"));
+
+	EXO_ASSERT(pump([&] { return tcp.client_events.error || tcp.client_events.disconnected; }));
+	EXO_ASSERT(!tcp.client_events.data_available);
+	EXO_ASSERT(!tcp.client_events.tls_connected);
+
+	char buf[32];
+	size_t got = 0;
+	std::error_code ec;
+	EXO_ASSERT(tcp.client->read(buf, sizeof(buf), got, ec) == Samurai::IO::ReadResult::Error && !got);
+	return true;
+});
+
+/* Nor after a goodbye, nor before the handshake has begun. */
+EXO_TEST(sockets_tls_nothing_passes_in_the_clear_around_a_session,
+{
+	{
+		TcpFixture tcp;
+		if (!tcp.ready || !tls_test_keys_claimed().ready) return false;
+		tcp.client->TLSsetAllowUntrusted(true);
+		EXO_ASSERT(tcp.client->TLSInitialize(false));
+
+		std::error_code ec;
+		EXO_ASSERT(tcp.client->write("early", 5, ec) == -1);
+	}
+
+	TlsFixture fix;
+	if (!fix.ready) return false;
+	fix.client()->TLSsendGoodbye();
+	EXO_ASSERT(pump([&] { return fix.tcp.client_events.disconnected; }));
+
+	std::error_code ec;
+	return fix.client()->write("late", 4, ec) == -1;
+});
+
 EXO_TEST(sockets_tls_goodbye_is_reported,
 {
 	TlsFixture fix;

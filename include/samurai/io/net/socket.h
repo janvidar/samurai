@@ -389,6 +389,9 @@ class Socket :
 		void internal_tls_handshake();
 		void internal_tls_bye();
 		std::unique_ptr<TlsFactory> tls;
+
+		/** Whether bytes may pass now: connected, and encrypted if TLS was ever asked for. */
+		bool mayTransfer() const;
 		/* Nothing unless TLSsetAllowUntrusted() was called, so a socket that
 		   says nothing keeps the process default. */
 		std::optional<bool> allow_untrusted;
