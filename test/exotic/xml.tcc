@@ -498,6 +498,19 @@ EXO_TEST(xml_rejects_a_mismatched_end_tag,
 	return refuses_with("<a></b>", XmlError::Mismatch);
 });
 
+EXO_TEST(xml_rejects_an_end_tag_with_another_prefix,
+{
+	return refuses_with("<a:x></b:x>", XmlError::Mismatch)
+		&& refuses_with("<a:x></x>", XmlError::Mismatch)
+		&& refuses_with("<x></a:x>", XmlError::Mismatch);
+});
+
+EXO_TEST(xml_rejects_an_attribute_given_twice,
+{
+	return refuses_with("<a b='1' c='2' b='3'/>", XmlError::Syntax)
+		&& refuses_with("<a n:b='1' n:b='1'/>", XmlError::Syntax);
+});
+
 EXO_TEST(xml_rejects_a_stray_end_tag,
 {
 	return refuses_with("<a/></a>", XmlError::Mismatch);

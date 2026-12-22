@@ -339,6 +339,11 @@ Samurai::IO::XmlError Samurai::IO::XmlParser::parse_attributes(
 		   would collide with a real attribute of that name. */
 		if (!prefix.empty()) name = prefix + ":" + name;
 
+		/* Not well formed, and one reader would take the first where another takes
+		   the last. */
+		for (const auto& given : attributes)
+			if (given.first == name) return XmlError::Syntax;
+
 		skip_space();
 		if (done()) return XmlError::Truncated;
 		if (text[pos] != '=') return XmlError::Syntax;
@@ -531,7 +536,7 @@ Samurai::IO::XmlError Samurai::IO::XmlParser::parse_end_tag()
 	pos++;
 
 	if (stack.empty()) return XmlError::Mismatch;
-	if (stack.back().name != name) return XmlError::Mismatch;
+	if (stack.back().name != name || stack.back().prefix != prefix) return XmlError::Mismatch;
 
 	const XmlError closed = sink.close(prefix, name);
 	if (closed != XmlError::Ok) return closed;
