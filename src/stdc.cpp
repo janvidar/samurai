@@ -131,8 +131,10 @@ unsigned int Samurai::Util::abs(int n) {
 /* strndup exists on Linux, macOS and the BSDs; only Windows lacks it. */
 #ifdef SAMURAI_OS_WINDOWS
 char* samurai_strndup(const char *value, size_t len) {
+	len = strnlen(value, len);
 	char* dupval = (char*) malloc(len+1);
-	strncpy(dupval, value, len);
+	if (!dupval) return 0;
+	memcpy(dupval, value, len);
 	dupval[len] = 0;
 	return dupval;
 }
